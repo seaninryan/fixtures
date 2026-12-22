@@ -1,6 +1,6 @@
 // test/status.test.js
 import { describe, it, expect } from "vitest";
-import { isOff, offStatus } from "../src/lib/status.js";
+import { isOff, offStatus, offFixtures, clashes, byKickoff } from "../src/lib/status.js";
 
 const fai = (over = {}) => ({
   fid: "fai:52005193", teamId: "fai:61270", date: "2026-12-20", time: "11:00",
@@ -39,5 +39,59 @@ describe("isOff / offStatus", () => {
     expect(isOff(fai({ comment: undefined }))).toBe(false);
     expect(isOff(fai({ comment: "  " }))).toBe(false);
     expect(isOff(null)).toBe(false);
+  });
+});
+
+describe("offFixtures", () => {
+  const today = "2026-12-15"; // a Tuesday; "Next 7 days" runs to the 21st
+
+  it("returns only off fixtures inside the window, in kick-off order", () => {
+    const list = [
+      fai({ fid: "fai:3", date: "2026-12-20", time: "14:00", comment: "POSTPONED" }),
+      fai({ fid: "fai:1", date: "2026-12-20", time: "11:00", comment: "POSTPONED" }),
+      fai({ fid: "fai:2", date: "2026-12-19", time: "11:00" }),                       // on
+      fai({ fid: "fai:4", date: "2027-01-09", time: "14:00", comment: "POSTPONED" }), // outside
+    ];
+    expect(offFixtures(list, "Next 7 days", today).map((f) => f.fid)).toEqual(["fai:1", "fai:3"]);
+  });
+
+  it("copes with a missing list", () => {
+    expect(offFixtures(undefined, "All", today)).toEqual([]);
+  });
+});
+
+describe("clashes", () => {
+  const today = "2027-01-04";
+
+  it("groups one squad's games at the same date and time", () => {
+    const a = fai({ fid: "fai:1", date: "2027-01-09", time: "14:00" });
+    const b = fai({ fid: "fai:2", date: "2027-01-09", time: "14:00", isHome: false });
+    expect(clashes([b, a], "All", today)).toEqual([[a, b]]);
+  });
+
+  it("does not group different squads at the same kick-off", () => {
+    const a = fai({ fid: "fai:1", date: "2027-01-09", time: "14:00" });
+    const b = fai({ fid: "fai:2", teamId: "fai:87946", date: "2027-01-09", time: "14:00" });
+    expect(clashes([a, b], "All", today)).toEqual([]);
+  });
+
+  // The 9 Jan case: a postponed placeholder beside a real game is not a clash.
+  it("ignores a game that is off", () => {
+    const a = fai({ fid: "fai:1", date: "2027-01-09", time: "14:00" });
+    const b = fai({ fid: "fai:2", date: "2027-01-09", time: "14:00", comment: "POSTPONED" });
+    expect(clashes([a, b], "All", today)).toEqual([]);
+  });
+
+  it("ignores games outside the window", () => {
+    const a = fai({ fid: "fai:1", date: "2027-02-06", time: "14:00" });
+    const b = fai({ fid: "fai:2", date: "2027-02-06", time: "14:00" });
+    expect(clashes([a, b], "Next 7 days", today)).toEqual([]);
+  });
+});
+
+describe("byKickoff", () => {
+  it("orders by date, time, then fid, so the order is total", () => {
+    const x = [fai({ fid: "fai:2" }), fai({ fid: "fai:1" }), fai({ fid: "fai:0", date: "2026-12-19" })];
+    expect(x.sort(byKickoff).map((f) => f.fid)).toEqual(["fai:0", "fai:1", "fai:2"]);
   });
 });
