@@ -55,7 +55,7 @@ describe("AnnouncementTab", () => {
     const html = renderToStaticMarkup(
       <AnnouncementTab fixtures={[...fixtures, off]} config={config} today="2026-08-25" />,
     );
-    expect(html).toContain("the league lists as postponed");
+    expect(html).toContain("the league says these are not going ahead");
     expect(html).toMatch(/Athenry[^<]*POSTPONED/);
   });
 
@@ -72,7 +72,7 @@ describe("AnnouncementTab", () => {
     const html = renderToStaticMarkup(
       <AnnouncementTab fixtures={fixtures} config={config} today="2026-08-25" />,
     );
-    expect(html).not.toContain("postponed");
+    expect(html).not.toContain("not going ahead");
     expect(html).not.toContain("Same squad");
   });
 

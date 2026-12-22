@@ -62,7 +62,7 @@ export default function AnnouncementTab({ fixtures, hidden = [], config, today }
       )}
       {offInWindow.length > 0 && (
         <div className="dim dupnote">
-          <p>Not included - the league lists as postponed:</p>
+          <p>Not included - the league says these are not going ahead:</p>
           <ul>
             {offInWindow.map((f) => (
               <li key={f.fid}>{`${shortDate(f.date)} ${formatFixtureLine(f, labels, config)} — ${f.comment}`}</li>

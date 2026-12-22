@@ -48,14 +48,15 @@ Change detection is untouched: a status change still raises a NOTE alert.
    fixture in the window is off, the window reads "No fixtures in this window."
 2. **`offFixtures(fixtures, windowName, today)`** (in `status.js`) returns the window's
    off fixtures, sorted like the announcement. The Fixtures tab lists them under the
-   announcement: "Not included - the league lists these as postponed", one line each,
+   announcement: "Not included - the league says these are not going ahead", one line each,
    in the format `formatFixtureLine` uses, plus the date and the status in the league's
    own word. It sits beside the existing "hidden as duplicate" list, and labels resolve
    over all fixtures, as there.
 3. **Graphics cards.** In the row list, an off fixture's row is marked with its status
    (e.g. "POSTPONED (league)") and is left off the card by default. A toggle on that row
    puts it back. The override is a new localStorage list, `cards.includeOff`, keyed on
-   fid. It affects fixtures cards only and is browser-only, like Leave off. If the row
+   fid and date (COMET keeps the fid when it re-dates a game, so a put-back must not
+   follow it to a new date). It affects fixtures cards only and is browser-only, like Leave off. If the row
    is put back, the ordinary Leave off toggle works on it as usual. Off rows are worked
    out in `cardRows.js` / `cardSections.js` (pure, tested); `GraphicsTab.jsx` only
    stores the list.

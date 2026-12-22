@@ -1,6 +1,6 @@
 // test/cardRows.test.js
 import { describe, it, expect } from "vitest";
-import { fixtureRows, resultRows, cardLabels, cardLeaveOff } from "../src/lib/cardRows.js";
+import { fixtureRows, resultRows, cardLabels, cardLeaveOff, includeKey } from "../src/lib/cardRows.js";
 
 const labels = { "11": "U15A Boys", "12": "U15B Boys", "20": "U15 Girls" };
 
@@ -150,11 +150,22 @@ describe("cardLeaveOff", () => {
   });
 
   it("puts an off row back when the owner included it", () => {
-    expect(cardLeaveOff(rows, [], ["fai:2"])).toEqual([]);
+    expect(cardLeaveOff(rows, [], ["fai:2|2026-10-31"])).toEqual([]);
   });
 
   it("keeps the owner's ordinary leave-offs", () => {
-    expect(cardLeaveOff(rows, ["1"], ["fai:2"])).toEqual(["1"]);
+    expect(cardLeaveOff(rows, ["1"], ["fai:2|2026-10-31"])).toEqual(["1"]);
+  });
+
+  // COMET keeps the fid when it re-dates a game. A put-back for the old date must not
+  // carry over to a later postponement on the new one, or it reaches a card unchosen.
+  it("does not carry a put-back over to the same game on a new date", () => {
+    const moved = fixtureRows([fx({ fid: "fai:2", date: "2026-11-14", comment: "POSTPONED" })], labels);
+    expect(cardLeaveOff(moved, [], ["fai:2|2026-10-31"])).toEqual(["fai:2"]);
+  });
+
+  it("keys a put-back on the fid and the date", () => {
+    expect(includeKey(rows[1])).toBe("fai:2|2026-10-31");
   });
 
   it("ignores result rows, which carry no status", () => {

@@ -5,7 +5,7 @@
 // canvas - the SSR tests render it in node - so those live in effects and handlers.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WINDOWS, RESULT_WINDOWS, windowPredicate, resultWindowPredicate, addDays } from "../lib/window.js";
-import { fixtureRows, resultRows, cardLabels, cardLeaveOff } from "../lib/cardRows.js";
+import { fixtureRows, resultRows, cardLabels, cardLeaveOff, includeKey } from "../lib/cardRows.js";
 import { mergeManual, manualEntry, applyLeaveOff, MANUAL_DAYS } from "../lib/manualResults.js";
 import { parseScore } from "../lib/normalize.js";
 import { pendingFixtures } from "../lib/pending.js";
@@ -19,8 +19,8 @@ const MODES = [["auto", "Auto"], ["single", "One card"], ["perDay", "Card per da
 const SHAPE_NAMES = Object.keys(SHAPES);
 const SHAPE_LABEL = { "4x5": "4:5", "4x3": "4:3" };
 const LS_LEAVE_OFF = "cards.leaveOff";
-// Postponed fixtures the owner put back on the cards - see cardLeaveOff. Fixture ids
-// only, no kind prefix: results carry no league status.
+// Postponed fixtures the owner put back on the cards, as includeKey()s (fid|date) - see
+// cardLeaveOff. No kind prefix: results carry no league status.
 const LS_INCLUDE_OFF = "cards.includeOff";
 const LS_MANUAL = "cards.manual";
 // fids whose "(at Venue)" is dropped from the cards. No kind prefix: only fixtures carry one.
@@ -195,8 +195,9 @@ export default function GraphicsTab({ fixtures, awaiting = [], results, config, 
   const toggleRow = (id) => {
     const row = allRows.find((r) => r.id === id);
     if (!row?.meta.offStatus) return toggleLeaveOff(leaveKey(id));
-    const including = !includeOff.includes(id);
-    const next = including ? [...includeOff, id] : includeOff.filter((x) => x !== id);
+    const key = includeKey(row);
+    const including = !includeOff.includes(key);
+    const next = including ? [...includeOff, key] : includeOff.filter((x) => x !== key);
     setIncludeOff(next);
     writeLs(LS_INCLUDE_OFF, next);
     if (including && leaveOff.includes(leaveKey(id))) toggleLeaveOff(leaveKey(id));

@@ -72,16 +72,23 @@ export function resultRows(results, labels, config) {
   });
 }
 
+// The key a put-back is stored under: fid AND date. COMET keeps the fid when it re-dates
+// a postponed game, so a bare fid would carry the owner's "put it back" for one date over
+// to a later postponement on another, and that game would reach a card unchosen.
+export function includeKey(row) {
+  return `${row.id}|${row.date}`;
+}
+
 // The ids actually left off a card: the owner's Leave off ticks, plus every row the
 // league says is off (POSTPONED) that the owner has not put back. Off is the DEFAULT so
 // a postponed game cannot reach a card by accident (issue #11); `includeOff` exists
 // because the league's flag can be stale. Browser-only, like Leave off.
-// rows: card rows; leftOff / includeOff: ids without the kind prefix.
+// rows: card rows; leftOff: ids without the kind prefix; includeOff: includeKey()s.
 export function cardLeaveOff(rows, leftOff, includeOff) {
   const included = new Set(Array.isArray(includeOff) ? includeOff : []);
   const off = new Set(Array.isArray(leftOff) ? leftOff : []);
   for (const row of rows ?? []) {
-    if (row.meta?.offStatus && !included.has(row.id)) off.add(row.id);
+    if (row.meta?.offStatus && !included.has(includeKey(row))) off.add(row.id);
   }
   return [...off];
 }
