@@ -7,6 +7,7 @@
 import { resolveTeams, fillLabelGaps } from "./teams.js";
 import { venueNote } from "./announce.js";
 import { opponentName } from "./opponents.js";
+import { offStatus } from "./status.js";
 
 // Labels for a card. `fixtures` must be the FULL list (both sources), never the window:
 // deriveLabels shows the A/B letter only when the club runs more than one side at that
@@ -42,7 +43,7 @@ export function fixtureRows(fixtures, labels, config, hideVenue) {
       ],
       meta: {
         label, versus, opponentRaw: f.opponent, opponent, score: null, editable: true,
-        venueNote: note, venueHidden,
+        venueNote: note, venueHidden, offStatus: offStatus(f),
       },
     };
   });
@@ -69,4 +70,18 @@ export function resultRows(results, labels, config) {
       },
     };
   });
+}
+
+// The ids actually left off a card: the owner's Leave off ticks, plus every row the
+// league says is off (POSTPONED) that the owner has not put back. Off is the DEFAULT so
+// a postponed game cannot reach a card by accident (issue #11); `includeOff` exists
+// because the league's flag can be stale. Browser-only, like Leave off.
+// rows: card rows; leftOff / includeOff: ids without the kind prefix.
+export function cardLeaveOff(rows, leftOff, includeOff) {
+  const included = new Set(Array.isArray(includeOff) ? includeOff : []);
+  const off = new Set(Array.isArray(leftOff) ? leftOff : []);
+  for (const row of rows ?? []) {
+    if (row.meta?.offStatus && !included.has(row.id)) off.add(row.id);
+  }
+  return [...off];
 }

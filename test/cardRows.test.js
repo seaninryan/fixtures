@@ -1,6 +1,6 @@
 // test/cardRows.test.js
 import { describe, it, expect } from "vitest";
-import { fixtureRows, resultRows, cardLabels } from "../src/lib/cardRows.js";
+import { fixtureRows, resultRows, cardLabels, cardLeaveOff } from "../src/lib/cardRows.js";
 
 const labels = { "11": "U15A Boys", "12": "U15B Boys", "20": "U15 Girls" };
 
@@ -128,5 +128,37 @@ describe("opponent names and meta", () => {
     expect(resultRows([rs({ opponent: "Gort B", manual: true })], labels, config)[0].meta).toMatchObject({
       score: "0-1", editable: false,
     });
+  });
+});
+
+describe("fixture rows for games the league says are off", () => {
+  it("carry the league's status in meta", () => {
+    const row = fixtureRows([fx({ fid: "fai:1", comment: "POSTPONED" })], labels)[0];
+    expect(row.meta.offStatus).toBe("POSTPONED");
+    expect(fixtureRows([fx()], labels)[0].meta.offStatus).toBe("");
+  });
+});
+
+describe("cardLeaveOff", () => {
+  const rows = fixtureRows([
+    fx({ fid: "1" }),
+    fx({ fid: "fai:2", comment: "POSTPONED" }),
+  ], labels);
+
+  it("leaves an off row off by default", () => {
+    expect(cardLeaveOff(rows, [], [])).toEqual(["fai:2"]);
+  });
+
+  it("puts an off row back when the owner included it", () => {
+    expect(cardLeaveOff(rows, [], ["fai:2"])).toEqual([]);
+  });
+
+  it("keeps the owner's ordinary leave-offs", () => {
+    expect(cardLeaveOff(rows, ["1"], ["fai:2"])).toEqual(["1"]);
+  });
+
+  it("ignores result rows, which carry no status", () => {
+    const r = resultRows([rs({ fid: "fai:2" })], labels);
+    expect(cardLeaveOff(r, [], [])).toEqual([]);
   });
 });
