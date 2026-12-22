@@ -123,7 +123,7 @@ describe("opponent names and meta", () => {
   it("rows carry meta for the section UI", () => {
     expect(fixtureRows([fx({ opponent: "Knocknacarra D" })], labels, config)[0].meta).toEqual({
       label: "U15A Boys", versus: "v", opponentRaw: "Knocknacarra D", opponent: "Knocknacarra",
-      score: null, editable: true, venueNote: "", venueHidden: false,
+      score: null, editable: true, venueNote: "", venueHidden: false, offStatus: "",
     });
     expect(resultRows([rs({ opponent: "Gort B", manual: true })], labels, config)[0].meta).toMatchObject({
       score: "0-1", editable: false,
