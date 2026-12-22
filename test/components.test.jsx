@@ -50,6 +50,32 @@ describe("AnnouncementTab", () => {
     expect(html).not.toContain("Colour squares");
   });
 
+  it("lists a postponed game it left out, with the league's word", () => {
+    const off = { ...fixtures[0], fid: "fai:1", comment: "POSTPONED", opponent: "Athenry", time: "14:00" };
+    const html = renderToStaticMarkup(
+      <AnnouncementTab fixtures={[...fixtures, off]} config={config} today="2026-08-25" />,
+    );
+    expect(html).toContain("the league lists as postponed");
+    expect(html).toMatch(/Athenry[^<]*POSTPONED/);
+  });
+
+  it("warns when one squad has two live games at the same kick-off", () => {
+    const twin = { ...fixtures[0], fid: "2", opponent: "Mervue" };
+    const html = renderToStaticMarkup(
+      <AnnouncementTab fixtures={[...fixtures, twin]} config={config} today="2026-08-25" />,
+    );
+    expect(html).toContain("Same squad, same kick-off");
+    expect(html).toContain("Mervue");
+  });
+
+  it("shows neither note when nothing is off or clashing", () => {
+    const html = renderToStaticMarkup(
+      <AnnouncementTab fixtures={fixtures} config={config} today="2026-08-25" />,
+    );
+    expect(html).not.toContain("postponed");
+    expect(html).not.toContain("Same squad");
+  });
+
   it("offers every window", () => {
     const html = renderToStaticMarkup(
       <AnnouncementTab fixtures={fixtures} config={config} today="2026-08-25" />,

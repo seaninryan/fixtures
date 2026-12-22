@@ -2,6 +2,7 @@ import { useState } from "react";
 import { announceLines, formatFixtureLine, shortDate } from "../lib/announce.js";
 import { resolveTeams } from "../lib/teams.js";
 import { WINDOWS } from "../lib/window.js";
+import { offFixtures, clashes } from "../lib/status.js";
 
 export default function AnnouncementTab({ fixtures, hidden = [], config, today }) {
   const [windowName, setWindowName] = useState("Next 7 days");
@@ -20,6 +21,12 @@ export default function AnnouncementTab({ fixtures, hidden = [], config, today }
   const upcomingHidden = hidden.filter((f) => typeof f.date === "string" && f.date >= today);
   const { labels } = resolveTeams([...(fixtures ?? []), ...hidden], config);
   const n = upcomingHidden.length;
+  // Games the league says are not going ahead, left out of the text by announceLines -
+  // see status.js. Listed so a stale or unexpected status can never drop a real game
+  // silently.
+  const offInWindow = offFixtures(fixtures, windowName, today);
+  // A squad cannot play twice at once: one of these is probably not happening.
+  const clashGroups = clashes(fixtures, windowName, today);
 
   async function copy() {
     try {
@@ -49,6 +56,28 @@ export default function AnnouncementTab({ fixtures, hidden = [], config, today }
           <ul>
             {upcomingHidden.map((f) => (
               <li key={f.fid}>{`${shortDate(f.date)} ${formatFixtureLine(f, labels, config)}`}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {offInWindow.length > 0 && (
+        <div className="dim dupnote">
+          <p>Not included - the league lists as postponed:</p>
+          <ul>
+            {offInWindow.map((f) => (
+              <li key={f.fid}>{`${shortDate(f.date)} ${formatFixtureLine(f, labels, config)} — ${f.comment}`}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {clashGroups.length > 0 && (
+        <div className="card warn">
+          <p>Same squad, same kick-off - check which is on before posting:</p>
+          <ul>
+            {clashGroups.map((g) => (
+              <li key={g.map((f) => f.fid).join("|")}>
+                {`${shortDate(g[0].date)}: ${g.map((f) => formatFixtureLine(f, labels, config)).join(" / ")}`}
+              </li>
             ))}
           </ul>
         </div>
