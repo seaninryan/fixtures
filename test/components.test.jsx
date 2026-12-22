@@ -50,6 +50,32 @@ describe("AnnouncementTab", () => {
     expect(html).not.toContain("Colour squares");
   });
 
+  it("lists a postponed game it left out, with the league's word", () => {
+    const off = { ...fixtures[0], fid: "fai:1", comment: "POSTPONED", opponent: "Athenry", time: "14:00" };
+    const html = renderToStaticMarkup(
+      <AnnouncementTab fixtures={[...fixtures, off]} config={config} today="2026-08-25" />,
+    );
+    expect(html).toContain("the league says these are not going ahead");
+    expect(html).toMatch(/Athenry[^<]*POSTPONED/);
+  });
+
+  it("warns when one squad has two live games at the same kick-off", () => {
+    const twin = { ...fixtures[0], fid: "2", opponent: "Mervue" };
+    const html = renderToStaticMarkup(
+      <AnnouncementTab fixtures={[...fixtures, twin]} config={config} today="2026-08-25" />,
+    );
+    expect(html).toContain("Same squad, same kick-off");
+    expect(html).toContain("Mervue");
+  });
+
+  it("shows neither note when nothing is off or clashing", () => {
+    const html = renderToStaticMarkup(
+      <AnnouncementTab fixtures={fixtures} config={config} today="2026-08-25" />,
+    );
+    expect(html).not.toContain("not going ahead");
+    expect(html).not.toContain("Same squad");
+  });
+
   it("offers every window", () => {
     const html = renderToStaticMarkup(
       <AnnouncementTab fixtures={fixtures} config={config} today="2026-08-25" />,
@@ -423,6 +449,16 @@ describe("SquadsTab editing help", () => {
 
 describe("GraphicsTab", () => {
   const now = { date: "2026-08-25", time: "10:00" };
+
+  it("marks a postponed fixture in the row list as the league's call, left off", () => {
+    const off = { ...fixtures[0], fid: "fai:1", comment: "POSTPONED", opponent: "Athenry" };
+    const html = renderToStaticMarkup(
+      <GraphicsTab fixtures={[...fixtures, off]} awaiting={[]} results={{ results: [] }}
+                   config={config} today="2026-08-25" now={now} />,
+    );
+    expect(html).toContain("POSTPONED (league)");
+    expect(html).toMatch(/<li class="off">(?:(?!<\/li>).)*Athenry/s);
+  });
 
   it("renders a preview for fixtures in the window", () => {
     const html = renderToStaticMarkup(

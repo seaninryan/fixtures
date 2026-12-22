@@ -1,6 +1,6 @@
 // test/cardRows.test.js
 import { describe, it, expect } from "vitest";
-import { fixtureRows, resultRows, cardLabels } from "../src/lib/cardRows.js";
+import { fixtureRows, resultRows, cardLabels, cardLeaveOff, includeKey } from "../src/lib/cardRows.js";
 
 const labels = { "11": "U15A Boys", "12": "U15B Boys", "20": "U15 Girls" };
 
@@ -123,10 +123,53 @@ describe("opponent names and meta", () => {
   it("rows carry meta for the section UI", () => {
     expect(fixtureRows([fx({ opponent: "Knocknacarra D" })], labels, config)[0].meta).toEqual({
       label: "U15A Boys", versus: "v", opponentRaw: "Knocknacarra D", opponent: "Knocknacarra",
-      score: null, editable: true, venueNote: "", venueHidden: false,
+      score: null, editable: true, venueNote: "", venueHidden: false, offStatus: "",
     });
     expect(resultRows([rs({ opponent: "Gort B", manual: true })], labels, config)[0].meta).toMatchObject({
       score: "0-1", editable: false,
     });
+  });
+});
+
+describe("fixture rows for games the league says are off", () => {
+  it("carry the league's status in meta", () => {
+    const row = fixtureRows([fx({ fid: "fai:1", comment: "POSTPONED" })], labels)[0];
+    expect(row.meta.offStatus).toBe("POSTPONED");
+    expect(fixtureRows([fx()], labels)[0].meta.offStatus).toBe("");
+  });
+});
+
+describe("cardLeaveOff", () => {
+  const rows = fixtureRows([
+    fx({ fid: "1" }),
+    fx({ fid: "fai:2", comment: "POSTPONED" }),
+  ], labels);
+
+  it("leaves an off row off by default", () => {
+    expect(cardLeaveOff(rows, [], [])).toEqual(["fai:2"]);
+  });
+
+  it("puts an off row back when the owner included it", () => {
+    expect(cardLeaveOff(rows, [], ["fai:2|2026-10-31"])).toEqual([]);
+  });
+
+  it("keeps the owner's ordinary leave-offs", () => {
+    expect(cardLeaveOff(rows, ["1"], ["fai:2|2026-10-31"])).toEqual(["1"]);
+  });
+
+  // COMET keeps the fid when it re-dates a game. A put-back for the old date must not
+  // carry over to a later postponement on the new one, or it reaches a card unchosen.
+  it("does not carry a put-back over to the same game on a new date", () => {
+    const moved = fixtureRows([fx({ fid: "fai:2", date: "2026-11-14", comment: "POSTPONED" })], labels);
+    expect(cardLeaveOff(moved, [], ["fai:2|2026-10-31"])).toEqual(["fai:2"]);
+  });
+
+  it("keys a put-back on the fid and the date", () => {
+    expect(includeKey(rows[1])).toBe("fai:2|2026-10-31");
+  });
+
+  it("ignores result rows, which carry no status", () => {
+    const r = resultRows([rs({ fid: "fai:2" })], labels);
+    expect(cardLeaveOff(r, [], [])).toEqual([]);
   });
 });

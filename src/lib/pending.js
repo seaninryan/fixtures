@@ -15,6 +15,7 @@ import { resolveTeams, fillLabelGaps } from "./teams.js";
 import { squadColor } from "./squadColors.js";
 import { shortDate } from "./announce.js";
 import { opponentName } from "./opponents.js";
+import { isOff } from "./status.js";
 
 // How far back a pending game is still worth showing. The snapshot holds what the league
 // still lists and `awaiting` holds played games the scan carries forward; this bounds a
@@ -46,7 +47,8 @@ export function pendingFixtures(fixtures, results, now, awaiting = []) {
   const byFid = new Map();
   for (const f of [...(awaiting ?? []), ...(fixtures ?? [])]) byFid.set(f.fid, f);
   return [...byFid.values()]
-    .filter((f) => f.date >= floor && hasKickedOff(f, now) && !scored.has(f.fid))
+    // A postponed game is not waiting for a result - see status.js.
+    .filter((f) => f.date >= floor && hasKickedOff(f, now) && !scored.has(f.fid) && !isOff(f))
     // Newest day first, then by squad so the same squad lands in the same place, then
     // fid to make the order TOTAL - the list never depends on how the caller sorted.
     // The same rule roundupLines follows.

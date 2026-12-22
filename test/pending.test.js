@@ -172,3 +172,22 @@ describe("opponent names in the pending list", () => {
     expect(line.text).toContain("@ Team X —");
   });
 });
+
+describe("pendingFixtures - games the league says are off", () => {
+  const now = { date: "2026-09-05", time: "10:00" };
+
+  it("does not wait for a result from a postponed game", () => {
+    const off = fixture({ fid: "fai:1", comment: "POSTPONED" });
+    expect(pendingFixtures([off], [], now)).toEqual([]);
+  });
+
+  // A carried awaiting entry is the previous fixture object, comment and all.
+  it("does not wait for a postponed game carried in awaiting", () => {
+    const off = fixture({ fid: "fai:1", comment: "POSTPONED" });
+    expect(pendingFixtures([], [], now, [off])).toEqual([]);
+  });
+
+  it("still waits for an ordinary played game", () => {
+    expect(pendingFixtures([fixture()], [], now).map((f) => f.fid)).toEqual(["1"]);
+  });
+});

@@ -64,6 +64,10 @@ lives in a unit-tested pure function; new derivations belong in lib with tests.
 - `pending.js` — games whose kick-off has passed with no result yet. Derived at
   read time from the snapshot, `snapshot.awaiting` and the results store. `clock.js` — the club's local date and
   time as strings, and the only place a `Date` is unwrapped.
+- `status.js` — is a fixture going ahead? An FAI fixture whose `comment` (its non-quiet
+  `liveStatus`) is non-empty is OFF: left out of the announcement and the pending list,
+  off the cards by default (`cards.includeOff` puts one back), and listed on the Fixtures
+  tab. Also `clashes`, one squad's two live games at the same kick-off.
 - `form.js` — each squad's season record, and the Form tab's chart series and SVG
   geometry. Pure, so the scales and path strings are unit-tested without a DOM.
   `squadColors.js` gained `strokeOn` (a squad's colour made visible as a *line*,
@@ -198,6 +202,11 @@ offline runs.
   the row in the scan would diff it as a CANCELLED alert for a game that is still on.
   Upcoming hidden fixtures are always listed, so a false match there cannot pass silently;
   hidden results are not listed, which is why a result must match on the score as well.
+- **A game the league says is off is never posted, and never silently.** Read time only:
+  off fixtures stay in the scan and `diff.js`, so a POSTPONED still alerts as a NOTE and
+  is never diffed as CANCELLED. Every off game in the window is listed on the Fixtures
+  tab. An unknown FAI status counts as off on purpose. Galway comments are free text and
+  never make a fixture off.
 
 ## The data sources
 

@@ -487,3 +487,30 @@ describe("opponent names in the announcement", () => {
     expect(text).not.toContain("Knocknacarra D");
   });
 });
+
+describe("announceLines - games the league says are off", () => {
+  const today = "2026-08-25";
+  const off = (over = {}) => f({ fid: "fai:9", comment: "POSTPONED", ...over });
+
+  it("leaves a postponed FAI fixture out of the text", () => {
+    const text = announce([f(), off({ opponent: "Athenry" })], config, "Next 7 days", today);
+    expect(text).toContain("St Bernards");
+    expect(text).not.toContain("Athenry");
+  });
+
+  it("says there are no fixtures when every game in the window is off", () => {
+    const text = announce([off()], config, "Next 7 days", today);
+    expect(text).toContain("No fixtures in this window.");
+  });
+
+  // Labels resolve over EVERY fixture handed in, off ones included. The sibling squad's
+  // only game being postponed must not rename "U14A Boys" to "U14 Boys".
+  it("keeps the A/B letter when the sibling squad's only game is off", () => {
+    const fixtures = [
+      f({ fid: "1", teamId: "235380", ourTeam: "Craughwell United A" }),
+      f({ fid: "fai:2", teamId: "254061", ourTeam: "Craughwell United B", comment: "POSTPONED" }),
+    ];
+    const text = announce(fixtures, config, "Next 7 days", today);
+    expect(text).toContain("U14A Boys");
+  });
+});

@@ -5,7 +5,7 @@
 // canvas - the SSR tests render it in node - so those live in effects and handlers.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WINDOWS, RESULT_WINDOWS, windowPredicate, resultWindowPredicate, addDays } from "../lib/window.js";
-import { fixtureRows, resultRows, cardLabels } from "../lib/cardRows.js";
+import { fixtureRows, resultRows, cardLabels, cardLeaveOff, includeKey } from "../lib/cardRows.js";
 import { mergeManual, manualEntry, applyLeaveOff, MANUAL_DAYS } from "../lib/manualResults.js";
 import { parseScore } from "../lib/normalize.js";
 import { pendingFixtures } from "../lib/pending.js";
@@ -19,6 +19,9 @@ const MODES = [["auto", "Auto"], ["single", "One card"], ["perDay", "Card per da
 const SHAPE_NAMES = Object.keys(SHAPES);
 const SHAPE_LABEL = { "4x5": "4:5", "4x3": "4:3" };
 const LS_LEAVE_OFF = "cards.leaveOff";
+// Postponed fixtures the owner put back on the cards, as includeKey()s (fid|date) - see
+// cardLeaveOff. No kind prefix: results carry no league status.
+const LS_INCLUDE_OFF = "cards.includeOff";
 const LS_MANUAL = "cards.manual";
 // fids whose "(at Venue)" is dropped from the cards. No kind prefix: only fixtures carry one.
 const LS_HIDE_VENUE = "cards.hideVenue";
@@ -123,10 +126,12 @@ export default function GraphicsTab({ fixtures, awaiting = [], results, config, 
   const [leaveOff, setLeaveOff] = useState([]);
   const [manual, setManual] = useState([]);
   const [hideVenue, setHideVenue] = useState([]);
+  const [includeOff, setIncludeOff] = useState([]);
   const [downloadError, setDownloadError] = useState(null);
   useEffect(() => {
     setLeaveOff(readLs(LS_LEAVE_OFF));
     setHideVenue(readLs(LS_HIDE_VENUE));
+    setIncludeOff(readLs(LS_INCLUDE_OFF));
     // Expired entries are pruned from storage, not just hidden, so it cannot grow forever.
     const stored = readLs(LS_MANUAL);
     const kept = liveEntries(stored, today);
@@ -161,8 +166,9 @@ export default function GraphicsTab({ fixtures, awaiting = [], results, config, 
   // This kind's left-off ids, without the prefix: shared by the layout and the sections.
   const off = useMemo(() => {
     const prefix = `${lower}:`;
-    return leaveOff.filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
-  }, [leaveOff, lower]);
+    const ticked = leaveOff.filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+    return cardLeaveOff(allRows, ticked, includeOff);
+  }, [leaveOff, lower, allRows, includeOff]);
   // Memoised so the cards keep their identity across renders - CardPreview redraws
   // whenever its `card` changes.
   const rows = useMemo(() => applyLeaveOff(allRows, off), [allRows, off]);
@@ -183,7 +189,19 @@ export default function GraphicsTab({ fixtures, awaiting = [], results, config, 
   const rename = (raw, name) => onConfigChange?.(setOpponent(config, raw, name));
   // teams.json failed to load: a rename could only be saved by overwriting it.
   const locked = savedConfig === null;
-  const toggleRow = (id) => toggleLeaveOff(leaveKey(id));
+  // A row the league says is off flips `includeOff` (off is its default); any other row
+  // flips the ordinary Leave off tick. Putting a postponed row back also clears a stale
+  // Leave off tick, so one click always puts it on the card.
+  const toggleRow = (id) => {
+    const row = allRows.find((r) => r.id === id);
+    if (!row?.meta.offStatus) return toggleLeaveOff(leaveKey(id));
+    const key = includeKey(row);
+    const including = !includeOff.includes(key);
+    const next = including ? [...includeOff, key] : includeOff.filter((x) => x !== key);
+    setIncludeOff(next);
+    writeLs(LS_INCLUDE_OFF, next);
+    if (including && leaveOff.includes(leaveKey(id))) toggleLeaveOff(leaveKey(id));
+  };
   function startDownload(shapes) {
     setDownloadError(null);
     downloadAll(lower, shapes, cardsByShape).catch((e) => setDownloadError(e.message));
@@ -302,6 +320,7 @@ function CardRows({ entries, onToggle, onRename, locked, onToggleVenue }) {
               : <span>{row.meta.opponent}</span>}
             {row.meta.score ? <span className="dim"> {row.meta.score}</span> : null}
             {row.meta.venueNote ? <span className={row.meta.venueHidden ? "dim strike" : "dim"}>{row.meta.venueNote}</span> : null}
+            {row.meta.offStatus ? <span className="dim"> — {row.meta.offStatus} (league)</span> : null}
           </span>
           {/* Only where there is a note to hide; a hidden one stays listed so it can come back. */}
           {row.meta.venueNote ? (

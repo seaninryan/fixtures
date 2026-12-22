@@ -6,6 +6,7 @@ import { windowPredicate, windowRange } from "./window.js";
 import { resolveTeams } from "./teams.js";
 import { squadColor } from "./squadColors.js";
 import { opponentName } from "./opponents.js";
+import { isOff, byKickoff } from "./status.js";
 
 export const CLUB_TITLE = "CRAUGHWELL UNITED";
 export const HOME_VENUE = "Craughwell";
@@ -72,13 +73,13 @@ export function announceLines(fixtures, config, windowName, today) {
   const { from, to } = windowRange(windowName, today);
   const chosen = all
     .filter(inWindow)
-    // The fid tiebreak makes the order TOTAL. Without it two fixtures at the same date
-    // and time fall back to input order, so the announcement would depend on how the
-    // caller happened to sort - a guarantee this module can enforce itself instead.
-    .sort((a, b) =>
-      a.date.localeCompare(b.date) ||
-      a.time.localeCompare(b.time) ||
-      String(a.fid).localeCompare(String(b.fid)));
+    // A game the league says is not going ahead (POSTPONED) is never announced - see
+    // status.js. The Fixtures tab lists what was left out, so nothing vanishes silently.
+    // Labels below still resolve over `all`, off games included.
+    .filter((f) => !isOff(f))
+    // byKickoff's fid tiebreak makes the order TOTAL, so the announcement never depends
+    // on how the caller happened to sort.
+    .sort(byKickoff);
 
   const lines = [
     { kind: "title", text: CLUB_TITLE },
