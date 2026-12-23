@@ -85,6 +85,10 @@ lives in a unit-tested pure function; new derivations belong in lib with tests.
   stands in for Canva Sans, which cannot be embedded; League Spartan is the real thing.
   To check the canvas output, render cards in a scratch Vite harness and screenshot with
   headless Chrome - the app itself is behind the owner gate.
+  The Win a House Galway sponsor logo (`public/cards/winahouse-galway.png`, 800×476, refused
+  at any other size) sits on a white plate at every card's foot; rows stop above it. Its
+  per-card switch is keyed on the LAYOUT UNIT's date range (`logoKey`), not the card's, so
+  it survives reflow and covers both shapes; `layoutCards` defaults to no logo.
 - `opponents.js` — how an opponent's name is SHOWN: a trailing team letter (A–H) and a
   COMET season code are stripped, and `teams.json` `opponents` (keyed on the raw feed
   name) overrides. Every display surface goes through `opponentName`; `diff.js` and the
