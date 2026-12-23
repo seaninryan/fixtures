@@ -460,6 +460,14 @@ describe("GraphicsTab", () => {
     expect(html).toMatch(/<li class="off">(?:(?!<\/li>).)*Athenry/s);
   });
 
+  it("shows a Sponsor logo switch under each card, on by default", () => {
+    const html = renderToStaticMarkup(
+      <GraphicsTab fixtures={fixtures} awaiting={[]} results={{ results: [] }}
+                   config={config} today="2026-08-25" now={now} />,
+    );
+    expect(html).toMatch(/<input type="checkbox" checked=""[^>]*\/><span>Sponsor logo<\/span>/);
+  });
+
   it("renders a preview for fixtures in the window", () => {
     const html = renderToStaticMarkup(
       <GraphicsTab fixtures={fixtures} awaiting={[]} results={{ results: [] }}

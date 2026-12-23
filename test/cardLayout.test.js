@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import {
   layoutCards, approxMeasure, SHAPES, FLOOR, bodyRegion, headingRegion, INSET, rangeHeading, fileName,
+  logoSlot, LOGO, liveNoLogo,
 } from "../src/lib/cardLayout.js";
 
 const row = (i, date = "2026-11-01", over = {}) => ({
@@ -360,5 +361,183 @@ describe("rowIds", () => {
         for (const c of cards) expect(c.from <= c.to).toBe(true);
       }
     }
+  });
+});
+
+describe("sponsor logo", () => {
+  const on = () => true;
+  const logoOps = (card) => card.ops.filter((o) => o.op === "logo");
+  const boxes = (card) => card.ops.filter((o) => o.op === "box");
+
+  it("is off unless asked for, so existing layouts are unchanged", () => {
+    const [card] = lay();
+    expect(logoOps(card)).toEqual([]);
+    expect(card.logo).toBe(false);
+  });
+
+  for (const kind of ["fixtures", "results"]) {
+    for (const shape of ["4x5", "4x3"]) {
+      it(`draws a plate and the logo at the slot on ${kind} ${shape}`, () => {
+        const [card] = lay({ kind, shape, logoFor: on });
+        const slot = logoSlot(SHAPES[shape]);
+        expect(card.logo).toBe(true);
+        expect(logoOps(card)).toEqual([{ op: "logo", x: slot.x, y: slot.y, w: slot.w, h: slot.h }]);
+        const plate = boxes(card).find((b) => b.y === slot.plate.y);
+        expect(plate).toMatchObject({ x: slot.plate.x, w: slot.plate.w, h: slot.plate.h, stroke: null });
+        expect(plate.fill).toMatch(/^rgba\(255, 255, 255/);
+      });
+    }
+  }
+
+  it("keeps the logo's aspect, centred, inside the card", () => {
+    for (const shape of ["4x5", "4x3"]) {
+      const s = SHAPES[shape];
+      const slot = logoSlot(s);
+      expect(slot.w).toBe(200);
+      expect(slot.h).toBe(Math.round(200 * LOGO.h / LOGO.w));
+      expect(slot.x + slot.w / 2).toBe(s.w / 2);
+      expect(slot.plate.y + slot.plate.h).toBeLessThanOrEqual(s.h);
+    }
+  });
+
+  it("ends every row box at least 24px above the plate", () => {
+    for (const shape of ["4x5", "4x3"]) {
+      const cards = layoutCards({ kind: "fixtures", rows: rows(12, "2026-10-31"), mode: "auto",
+        shape, measure: approxMeasure, logoFor: on });
+      const slot = logoSlot(SHAPES[shape]);
+      for (const card of cards) {
+        for (const b of boxes(card)) {
+          if (b.y === slot.plate.y) continue; // the plate itself
+          expect(b.y + b.h).toBeLessThanOrEqual(slot.plate.y - 24 + 0.001);
+        }
+      }
+    }
+  });
+
+  // The point of the switch: a day too busy for one card with the logo fits without it.
+  it("a day that splits with the logo fits on one card without it", () => {
+    let n = 1;
+    const make = (logoFor) => layoutCards({ kind: "fixtures", rows: rows(n, "2026-10-31"),
+      mode: "auto", shape: "4x5", measure: approxMeasure, logoFor });
+    while (make(on).length === 1 && n < 40) n += 1;
+    expect(make(on).length).toBe(2);
+    expect(make(() => false).length).toBe(1);
+  });
+
+  it("gives every part of a split unit the unit's key, the same on both shapes", () => {
+    const busy = rows(30, "2026-10-31");
+    const keys = ["4x5", "4x3"].flatMap((shape) => layoutCards({ kind: "fixtures", rows: busy,
+      mode: "auto", shape, measure: approxMeasure, logoFor: on }).map((c) => c.logoKey));
+    expect(keys.length).toBeGreaterThan(2);
+    expect(new Set(keys)).toEqual(new Set(["fixtures:2026-10-31|2026-10-31"]));
+  });
+
+  it("in auto, keys the whole window when it fits and each day when it splits", () => {
+    const two = [row(1, "2026-10-31"), row(2, "2026-11-01")];
+    const whole = layoutCards({ kind: "results", rows: two, mode: "auto", shape: "4x5",
+      measure: approxMeasure });
+    expect(whole.map((c) => c.logoKey)).toEqual(["results:2026-10-31|2026-11-01"]);
+    const many = [...rows(9, "2026-10-31"), ...rows(9, "2026-11-01").map((r) => ({ ...r, id: `b${r.id}` }))];
+    const perDay = layoutCards({ kind: "fixtures", rows: many, mode: "auto", shape: "4x5",
+      measure: approxMeasure });
+    expect(new Set(perDay.map((c) => c.logoKey)))
+      .toEqual(new Set(["fixtures:2026-10-31|2026-10-31", "fixtures:2026-11-01|2026-11-01"]));
+  });
+
+  it("asks logoFor about the unit's key and obeys it per unit", () => {
+    const many = [...rows(9, "2026-10-31"), ...rows(9, "2026-11-01").map((r) => ({ ...r, id: `b${r.id}` }))];
+    const off = new Set(["fixtures:2026-10-31|2026-10-31"]);
+    const cards = layoutCards({ kind: "fixtures", rows: many, mode: "perDay", shape: "4x5",
+      measure: approxMeasure, logoFor: (k) => !off.has(k) });
+    for (const c of cards) expect(c.logo).toBe(!off.has(c.logoKey));
+    expect(cards.some((c) => c.logo)).toBe(true);
+    expect(cards.some((c) => !c.logo)).toBe(true);
+  });
+});
+
+describe("liveNoLogo", () => {
+  const today = "2026-12-23";
+
+  it("keeps a key whose card ends within the last 14 days or later", () => {
+    const keep = ["fixtures:2026-12-09|2026-12-09", "results:2026-12-20|2026-12-21", "fixtures:2027-01-09|2027-01-10"];
+    expect(liveNoLogo(keep, today)).toEqual(keep);
+  });
+
+  it("drops a key whose card ended more than 14 days ago", () => {
+    expect(liveNoLogo(["fixtures:2026-12-01|2026-12-08"], today)).toEqual([]);
+  });
+
+  it("drops a malformed entry rather than keeping it forever", () => {
+    expect(liveNoLogo(["junk", 7, null, "fixtures:2026-12-20"], today)).toEqual([]);
+    expect(liveNoLogo(undefined, today)).toEqual([]);
+  });
+});
+
+// Review follow-up: the plate must clear EVERY layout path - multi-day cards with day
+// sub-headings, split parts and the greedy fallback - not just one busy day.
+describe("sponsor logo - nothing reaches the plate", () => {
+  const on = () => true;
+  function expectAboveLogo(cards, shapeName) {
+    const slot = logoSlot(SHAPES[shapeName]);
+    for (const card of cards) {
+      expect(card.logo).toBe(true);
+      for (const o of card.ops) {
+        if (o.op === "logo" || (o.op === "box" && o.y === slot.plate.y)) continue;
+        if (o.op === "box") expect(o.y + o.h).toBeLessThanOrEqual(slot.rowsBottom + 0.001);
+        if (o.op === "text" || o.op === "rule") expect(o.y).toBeLessThanOrEqual(slot.rowsBottom + 0.001);
+      }
+    }
+  }
+  const days = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"];
+  const spread = (pattern) => {
+    const all = [];
+    pattern.forEach((n, d) => {
+      for (let i = 0; i < n; i += 1) {
+        const k = all.length;
+        all.push(row(k, days[d], { id: String(k).padStart(2, "0"), time: "10:00", chip: "10:00",
+          segments: [{ text: `R${k}`, bold: true }, { text: " v Knocknacarra", bold: false }] }));
+      }
+    });
+    return all;
+  };
+
+  for (const shape of Object.keys(SHAPES)) {
+    for (const n of [1, 6, 12, 30]) {
+      it(`${shape}, ${n} rows, logo on: in bounds and clear of the plate`, () => {
+        const cards = lay({ shape, rows: rows(n, "2026-11-01"), logoFor: on });
+        // The plate sits below the text region by design; everything else must not.
+        const plateY = logoSlot(SHAPES[shape]).plate.y;
+        expectInBounds(cards.map((c) => ({ ...c,
+          ops: c.ops.filter((o) => o.op !== "logo" && !(o.op === "box" && o.y === plateY)) })), shape);
+        expectAboveLogo(cards, shape);
+      });
+    }
+    for (const pattern of [[7, 1, 7, 1], [1, 1, 4, 7], [2, 2]]) {
+      for (const mode of ["single", "auto"]) {
+        it(`${shape}: ${mode} over days of ${pattern} rows clears the plate`, () => {
+          const cards = lay({ shape, mode, rows: spread(pattern), logoFor: on });
+          expectAboveLogo(cards, shape);
+          expect(cards.flatMap((c) => c.rowIds).length).toBe(pattern.reduce((a, b) => a + b, 0));
+        });
+      }
+    }
+  }
+
+  // Logo off really gets the space back: on a full card a row box reaches below where the
+  // plate would start, which can only happen if the logo-off layout ignores the slot.
+  it("logo off uses the full region, below where the plate would be", () => {
+    const slot = logoSlot(SHAPES["4x5"]);
+    const [card] = lay({ shape: "4x5", rows: rows(6, "2026-11-01") });
+    const lowest = Math.max(...card.ops.filter((o) => o.op === "box").map((o) => o.y + o.h));
+    expect(lowest).toBeGreaterThan(slot.rowsBottom);
+  });
+
+  // Turning one day's logo off must not flip auto mode's whole-vs-per-day decision.
+  it("a day key in noLogo leaves auto's whole-vs-per-day choice alone", () => {
+    const many = spread([9, 9]);
+    const keysOf = (logoFor) => layoutCards({ kind: "fixtures", rows: many, mode: "auto", shape: "4x5",
+      measure: approxMeasure, logoFor }).map((c) => c.logoKey);
+    const dayOff = new Set([`fixtures:${days[0]}|${days[0]}`]);
+    expect(new Set(keysOf((k) => !dayOff.has(k)))).toEqual(new Set(keysOf(on)));
   });
 });

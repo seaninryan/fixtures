@@ -9,10 +9,10 @@ import { fixtureRows, resultRows, cardLabels, cardLeaveOff, includeKey } from ".
 import { mergeManual, manualEntry, applyLeaveOff, MANUAL_DAYS } from "../lib/manualResults.js";
 import { parseScore } from "../lib/normalize.js";
 import { pendingFixtures } from "../lib/pending.js";
-import { layoutCards, approxMeasure, DISPLAY_FONT, BODY_FONT, SHAPES } from "../lib/cardLayout.js";
+import { layoutCards, liveNoLogo, approxMeasure, DISPLAY_FONT, BODY_FONT, SHAPES } from "../lib/cardLayout.js";
 import { cardSections } from "../lib/cardSections.js";
 import { opponentName, setOpponent } from "../lib/opponents.js";
-import { canvasMeasure, loadBackground, drawCard, downloadCanvas } from "./cardCanvas.js";
+import { canvasMeasure, loadBackground, loadLogo, drawCard, downloadCanvas } from "./cardCanvas.js";
 import ConfigSave from "./ConfigSave.jsx";
 
 const MODES = [["auto", "Auto"], ["single", "One card"], ["perDay", "Card per day"]];
@@ -25,6 +25,8 @@ const LS_INCLUDE_OFF = "cards.includeOff";
 const LS_MANUAL = "cards.manual";
 // fids whose "(at Venue)" is dropped from the cards. No kind prefix: only fixtures carry one.
 const LS_HIDE_VENUE = "cards.hideVenue";
+// Layout units whose cards drop the sponsor logo - see cardLayout's unitKey. Absent = on.
+const LS_NO_LOGO = "cards.noLogo";
 
 // Browser storage is a convenience: it can throw (private mode, blocked site data) or
 // come back empty, and the tab must work either way.
@@ -66,16 +68,17 @@ const liveEntries = (entries, today) =>
 
 // layoutCards throws when a single row cannot fit even at the floor scale. There is no
 // error boundary above the tabs, so that becomes a message, not a blank app.
-function layoutAll(kind, rows, mode, measure) {
+function layoutAll(kind, rows, mode, measure, noLogo) {
+  const logoFor = (key) => !noLogo.includes(key);
   try {
     return { cardsByShape: Object.fromEntries(SHAPE_NAMES.map((s) =>
-      [s, layoutCards({ kind, rows, mode, shape: s, measure })])), error: null };
+      [s, layoutCards({ kind, rows, mode, shape: s, measure, logoFor })])), error: null };
   } catch (e) {
     return { cardsByShape: Object.fromEntries(SHAPE_NAMES.map((s) => [s, []])), error: e.message };
   }
 }
 
-function CardPreview({ kind, shape, card, fontsReady }) {
+function CardPreview({ kind, shape, card, fontsReady, onToggleLogo }) {
   const ref = useRef(null);
   const [error, setError] = useState(null);
   // Download stays off until the background is drawn, or it would save a blank PNG.
@@ -87,9 +90,9 @@ function CardPreview({ kind, shape, card, fontsReady }) {
     let live = true;
     setDrawn(false);
     if (!fontsReady) return () => { live = false; };
-    loadBackground(kind, shape)
-      .then((bg) => {
-        if (live && ref.current) { drawCard(ref.current, card, bg); setError(null); setDrawn(true); }
+    Promise.all([loadBackground(kind, shape), card.logo ? loadLogo() : null])
+      .then(([bg, logo]) => {
+        if (live && ref.current) { drawCard(ref.current, card, bg, logo); setError(null); setDrawn(true); }
       })
       .catch((e) => { if (live) setError(e.message); });
     return () => { live = false; };
@@ -101,16 +104,22 @@ function CardPreview({ kind, shape, card, fontsReady }) {
       <figcaption className="dim">{error ?? card.fileName}</figcaption>
       <button className="chip" disabled={!drawn || Boolean(error)}
               onClick={() => downloadCanvas(ref.current, card.fileName)}>Download</button>
+      <label className="leave">
+        <input type="checkbox" checked={card.logo} onChange={() => onToggleLogo(card.logoKey)} />
+        <span>Sponsor logo</span>
+      </label>
     </figure>
   );
 }
 
 async function downloadAll(kind, shapes, cardsByShape) {
+  const needLogo = shapes.some((s) => cardsByShape[s].some((c) => c.logo));
+  const logo = needLogo ? await loadLogo() : null;
   for (const shape of shapes) {
     const bg = await loadBackground(kind, shape);
     for (const card of cardsByShape[shape]) {
       const canvas = document.createElement("canvas");
-      drawCard(canvas, card, bg);
+      drawCard(canvas, card, bg, logo);
       await downloadCanvas(canvas, card.fileName);
     }
   }
@@ -127,6 +136,7 @@ export default function GraphicsTab({ fixtures, awaiting = [], results, config, 
   const [manual, setManual] = useState([]);
   const [hideVenue, setHideVenue] = useState([]);
   const [includeOff, setIncludeOff] = useState([]);
+  const [noLogo, setNoLogo] = useState([]);
   const [downloadError, setDownloadError] = useState(null);
   useEffect(() => {
     setLeaveOff(readLs(LS_LEAVE_OFF));
@@ -137,6 +147,11 @@ export default function GraphicsTab({ fixtures, awaiting = [], results, config, 
     const kept = liveEntries(stored, today);
     if (kept.length !== stored.length) writeLs(LS_MANUAL, kept);
     setManual(kept);
+    // Pruned in storage, not just in memory, like the hand-entered results.
+    const storedNoLogo = readLs(LS_NO_LOGO);
+    const keptNoLogo = liveNoLogo(storedNoLogo, today);
+    if (keptNoLogo.length !== storedNoLogo.length) writeLs(LS_NO_LOGO, keptNoLogo);
+    setNoLogo(keptNoLogo);
   }, [today]);
   const fonts = useCardFonts();
   const fontsReady = fonts === "ready";
@@ -173,7 +188,7 @@ export default function GraphicsTab({ fixtures, awaiting = [], results, config, 
   // whenever its `card` changes.
   const rows = useMemo(() => applyLeaveOff(allRows, off), [allRows, off]);
   const { cardsByShape, error: layoutError } = useMemo(
-    () => layoutAll(lower, rows, mode, measure), [lower, rows, mode, measure]);
+    () => layoutAll(lower, rows, mode, measure, noLogo), [lower, rows, mode, measure, noLogo]);
 
   function toggleLeaveOff(key) {
     const next = leaveOff.includes(key) ? leaveOff.filter((x) => x !== key) : [...leaveOff, key];
@@ -185,6 +200,11 @@ export default function GraphicsTab({ fixtures, awaiting = [], results, config, 
     const next = hideVenue.includes(id) ? hideVenue.filter((x) => x !== id) : [...hideVenue, id];
     setHideVenue(next);
     writeLs(LS_HIDE_VENUE, next);
+  }
+  function toggleLogo(key) {
+    const next = noLogo.includes(key) ? noLogo.filter((x) => x !== key) : [...noLogo, key];
+    setNoLogo(next);
+    writeLs(LS_NO_LOGO, next);
   }
   const rename = (raw, name) => onConfigChange?.(setOpponent(config, raw, name));
   // teams.json failed to load: a rename could only be saved by overwriting it.
@@ -262,7 +282,7 @@ export default function GraphicsTab({ fixtures, awaiting = [], results, config, 
           <div className="cardgrid">
             {cards.map((card, i) => (
               <div key={card.fileName} className="cardcol">
-                <CardPreview kind={lower} shape={shape} card={card} fontsReady={fontsReady} />
+                <CardPreview kind={lower} shape={shape} card={card} fontsReady={fontsReady} onToggleLogo={toggleLogo} />
                 <CardRows entries={sections[i]?.rows ?? []} onToggle={toggleRow} onRename={rename} locked={locked}
                           onToggleVenue={toggleVenue} />
               </div>

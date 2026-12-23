@@ -8,6 +8,8 @@
 // Dates are formatted from ISO date strings in UTC, never from a kick-off - a UTC
 // round-trip of a time moves it by an hour for half the year.
 
+import { addDays } from "./window.js";
+
 // League Spartan matches the owner's Canva cards exactly. Canva Sans cannot be embedded
 // outside Canva, so BODY_FONT is a free stand-in the owner chose by eye.
 export const DISPLAY_FONT = "League Spartan";
@@ -26,13 +28,15 @@ export const BODY_FONT = "Mulish";
 // from the region. On landscape it is centred on the card, like the rows, and narrow
 // enough to clear the crest (which ends about x 355); there is no rule under it, and the
 // kind and day share a line so a one-day heading sits beside the crest, not below it.
+// `logoBottom` is the gap under the sponsor logo's own bottom edge - see logoSlot.
 export const SHAPES = {
-  "4x5": { w: 1080, h: 1350, region: { x: 80, y: 395, w: 920, h: 905 } },
+  "4x5": { w: 1080, h: 1350, region: { x: 80, y: 395, w: 920, h: 905 }, logoBottom: 28 },
   "4x3": {
     w: 1448, h: 1086,
     region: { x: 400, y: 115, w: 900, h: 815 },
     body: { x: 274, w: 900, top: 360 },
     heading: { x: 364, w: 720, rule: false, joinDay: true },
+    logoBottom: 20,
   },
 };
 
@@ -58,6 +62,33 @@ const PALETTES = {
 export function headingRegion(shape) {
   const { region, heading } = shape;
   return { x: region.x, w: region.w, rule: true, joinDay: false, ...heading };
+}
+
+// The sponsor logo (issue #12): the owner's PNG, refused by cardCanvas at any other size.
+export const LOGO = { w: 800, h: 476, src: "winahouse-galway.png" };
+const LOGO_W = 200;
+// White behind it on EVERY card: the logo's charcoal "galway" vanishes on the navy
+// fixtures card, and the logo gets lost in the results card's football border.
+const PLATE = { padX: 26, padY: 12, r: 18, fill: "rgba(255, 255, 255, 0.94)" };
+// Rows stop this far above the plate.
+const LOGO_GAP = 24;
+
+// -> {x, y, w, h, plate: {x, y, w, h}, rowsBottom}: the logo centred at the card's foot.
+export function logoSlot(shape) {
+  const w = LOGO_W;
+  const h = Math.round((LOGO_W * LOGO.h) / LOGO.w);
+  const x = (shape.w - w) / 2;
+  const y = shape.h - shape.logoBottom - h;
+  const plate = { x: x - PLATE.padX, y: y - PLATE.padY, w: w + 2 * PLATE.padX, h: h + 2 * PLATE.padY };
+  return { x, y, w, h, plate, rowsBottom: plate.y - LOGO_GAP };
+}
+
+// The logo switch's key: the date range of the LAYOUT UNIT a card came from, never the
+// card's own range. A unit can reflow into fewer parts once its logo is off, and a key on
+// each part would then change under the owner's click. Shape-free, so one setting covers
+// "Download both shapes".
+function unitKey(kind, groups) {
+  return `${kind}:${groups[0].date}|${groups[groups.length - 1].date}`;
 }
 
 // Full-size metrics, read off the owner's 1080-wide cards.
@@ -227,7 +258,7 @@ function rowOps(r, y, s, area, measure, pal) {
 }
 
 // One card for these groups, or null if it cannot fit at FLOOR.
-function buildCard(kind, groups, shapeName, measure, part) {
+function buildCard(kind, groups, shapeName, measure, part, logo = false) {
   const shape = SHAPES[shapeName];
   const pal = PALETTES[kind];
   const { region } = shape;
@@ -238,7 +269,10 @@ function buildCard(kind, groups, shapeName, measure, part) {
   // day sub-heading that sits right of the crest, so it may start under the rule as
   // before; at FLOOR its slot still carries the first box below body.top.
   const top = Math.max(head.bottom, body.top - (showDays ? M.subdayH * FLOOR : 0));
-  const avail = region.y + region.h - top;
+  // With the logo on, rows stop above its plate (on 4:3 the region already ends higher).
+  const slot = logo ? logoSlot(shape) : null;
+  const bottom = slot ? Math.min(region.y + region.h, slot.rowsBottom) : region.y + region.h;
+  const avail = bottom - top;
   const s = Math.min(1, avail / bodyHeight(groups, 1, showDays));
   if (s < FLOOR) return null;
   const ops = [{ op: "image" }, ...head.ops];
@@ -257,22 +291,26 @@ function buildCard(kind, groups, shapeName, measure, part) {
       y += (M.rowH + M.rowGap) * s;
     }
   }
+  if (slot) {
+    ops.push({ op: "box", ...slot.plate, r: PLATE.r, fill: PLATE.fill, stroke: null });
+    ops.push({ op: "logo", x: slot.x, y: slot.y, w: slot.w, h: slot.h });
+  }
   const from = groups[0].date;
   const to = groups[groups.length - 1].date;
-  return { ops, scale: s, width: shape.w, height: shape.h,
+  return { ops, scale: s, logo: Boolean(logo), width: shape.w, height: shape.h,
     fileName: fileName(kind, from, to, shapeName, part),
     rowIds: groups.flatMap((g) => g.rows.map((r) => r.id)), from, to };
 }
 
 // Greedy pages that each fit at FLOOR. The header is sized for a part label throughout,
 // so a page that fit while measuring still fits once numbered.
-function paginate(kind, groups, shapeName, measure) {
+function paginate(kind, groups, shapeName, measure, logo) {
   const flat = groups.flatMap((g) => g.rows.map((r) => ({ ...r })));
   const pages = [];
   let current = [];
   for (const r of flat) {
     const trial = [...current, r];
-    if (current.length && !buildCard(kind, groupByDate(trial), shapeName, measure, [99, 99])) {
+    if (current.length && !buildCard(kind, groupByDate(trial), shapeName, measure, [99, 99], logo)) {
       pages.push(current);
       current = [r];
     } else {
@@ -303,30 +341,50 @@ function balance(pages) {
   return chunks;
 }
 
-function build(kind, pages, shapeName, measure) {
-  const cards = pages.map((p, i) => buildCard(kind, p, shapeName, measure, [i + 1, pages.length]));
+function build(kind, pages, shapeName, measure, logo) {
+  const cards = pages.map((p, i) => buildCard(kind, p, shapeName, measure, [i + 1, pages.length], logo));
   return cards.every(Boolean) ? cards : null;
 }
 
-function cardsFor(kind, groups, shapeName, measure) {
-  const whole = buildCard(kind, groups, shapeName, measure, null);
-  if (whole) return [whole];
-  const pages = paginate(kind, groups, shapeName, measure);
-  const cards = build(kind, balance(pages), shapeName, measure) ?? build(kind, pages, shapeName, measure);
+// One layout unit -> its cards, every one carrying the unit's logo key.
+function cardsFor(kind, groups, shapeName, measure, logoFor) {
+  const logoKey = unitKey(kind, groups);
+  const logo = Boolean(logoFor(logoKey));
+  const whole = buildCard(kind, groups, shapeName, measure, null, logo);
+  if (whole) return [{ ...whole, logoKey }];
+  const pages = paginate(kind, groups, shapeName, measure, logo);
+  const cards = build(kind, balance(pages), shapeName, measure, logo) ?? build(kind, pages, shapeName, measure, logo);
   if (!cards) throw new Error("cardLayout: a single row does not fit at the floor scale");
-  return cards;
+  return cards.map((c) => ({ ...c, logoKey }));
 }
 
-// -> [{ops, scale, width, height, fileName}]
-export function layoutCards({ kind, rows, mode = "auto", shape, measure: raw }) {
+// -> [{ops, scale, width, height, fileName, logo, logoKey, ...}]
+// `logoFor(key)` says whether a unit's card shows the sponsor logo. The default is NO logo,
+// so a caller that does not ask lays out exactly as before; the Graphics tab passes its own.
+export function layoutCards({ kind, rows, mode = "auto", shape, measure: raw, logoFor = () => false }) {
   if (!rows?.length) return [];
   const measure = checked(raw);
   const groups = groupByDate(rows);
-  if (mode === "perDay") return groups.flatMap((g) => cardsFor(kind, [g], shape, measure));
-  if (mode === "single") return cardsFor(kind, groups, shape, measure);
-  // auto: one card if everything fits WITHOUT shrinking; otherwise a card per day.
-  const whole = buildCard(kind, groups, shape, measure, null);
-  if (whole && whole.scale === 1) return [whole];
-  if (groups.length === 1) return cardsFor(kind, groups, shape, measure);
-  return groups.flatMap((g) => cardsFor(kind, [g], shape, measure));
+  if (mode === "perDay") return groups.flatMap((g) => cardsFor(kind, [g], shape, measure, logoFor));
+  if (mode === "single") return cardsFor(kind, groups, shape, measure, logoFor);
+  // auto: one card if everything fits WITHOUT shrinking - judged with the whole window's own
+  // logo setting; otherwise a card per day.
+  const key = unitKey(kind, groups);
+  const whole = buildCard(kind, groups, shape, measure, null, Boolean(logoFor(key)));
+  if (whole && whole.scale === 1) return [{ ...whole, logoKey: key }];
+  if (groups.length === 1) return cardsFor(kind, groups, shape, measure, logoFor);
+  return groups.flatMap((g) => cardsFor(kind, [g], shape, measure, logoFor));
+}
+
+// Stored "logo off" keys for cards that ended this long ago are pruned on load, so the
+// list in localStorage cannot grow forever. Matches the hand-entered results' horizon.
+export const NO_LOGO_DAYS = 14;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function liveNoLogo(keys, today) {
+  const floor = addDays(today, -NO_LOGO_DAYS);
+  return (Array.isArray(keys) ? keys : []).filter((k) => {
+    const to = typeof k === "string" ? k.split("|")[1] : undefined;
+    return typeof to === "string" && ISO_DATE.test(to) && to >= floor;
+  });
 }
