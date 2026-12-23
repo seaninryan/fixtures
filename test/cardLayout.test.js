@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import {
   layoutCards, approxMeasure, SHAPES, FLOOR, bodyRegion, headingRegion, INSET, rangeHeading, fileName,
-  logoSlot, LOGO,
+  logoSlot, LOGO, liveNoLogo,
 } from "../src/lib/cardLayout.js";
 
 const row = (i, date = "2026-11-01", over = {}) => ({
@@ -452,5 +452,23 @@ describe("sponsor logo", () => {
     for (const c of cards) expect(c.logo).toBe(!off.has(c.logoKey));
     expect(cards.some((c) => c.logo)).toBe(true);
     expect(cards.some((c) => !c.logo)).toBe(true);
+  });
+});
+
+describe("liveNoLogo", () => {
+  const today = "2026-12-23";
+
+  it("keeps a key whose card ends within the last 14 days or later", () => {
+    const keep = ["fixtures:2026-12-09|2026-12-09", "results:2026-12-20|2026-12-21", "fixtures:2027-01-09|2027-01-10"];
+    expect(liveNoLogo(keep, today)).toEqual(keep);
+  });
+
+  it("drops a key whose card ended more than 14 days ago", () => {
+    expect(liveNoLogo(["fixtures:2026-12-01|2026-12-08"], today)).toEqual([]);
+  });
+
+  it("drops a malformed entry rather than keeping it forever", () => {
+    expect(liveNoLogo(["junk", 7, null, "fixtures:2026-12-20"], today)).toEqual([]);
+    expect(liveNoLogo(undefined, today)).toEqual([]);
   });
 });

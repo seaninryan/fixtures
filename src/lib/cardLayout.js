@@ -8,6 +8,8 @@
 // Dates are formatted from ISO date strings in UTC, never from a kick-off - a UTC
 // round-trip of a time moves it by an hour for half the year.
 
+import { addDays } from "./window.js";
+
 // League Spartan matches the owner's Canva cards exactly. Canva Sans cannot be embedded
 // outside Canva, so BODY_FONT is a free stand-in the owner chose by eye.
 export const DISPLAY_FONT = "League Spartan";
@@ -372,4 +374,17 @@ export function layoutCards({ kind, rows, mode = "auto", shape, measure: raw, lo
   if (whole && whole.scale === 1) return [{ ...whole, logoKey: key }];
   if (groups.length === 1) return cardsFor(kind, groups, shape, measure, logoFor);
   return groups.flatMap((g) => cardsFor(kind, [g], shape, measure, logoFor));
+}
+
+// Stored "logo off" keys for cards that ended this long ago are pruned on load, so the
+// list in localStorage cannot grow forever. Matches the hand-entered results' horizon.
+export const NO_LOGO_DAYS = 14;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function liveNoLogo(keys, today) {
+  const floor = addDays(today, -NO_LOGO_DAYS);
+  return (Array.isArray(keys) ? keys : []).filter((k) => {
+    const to = typeof k === "string" ? k.split("|")[1] : undefined;
+    return typeof to === "string" && ISO_DATE.test(to) && to >= floor;
+  });
 }
