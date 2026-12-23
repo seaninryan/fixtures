@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import {
   layoutCards, approxMeasure, SHAPES, FLOOR, bodyRegion, headingRegion, INSET, rangeHeading, fileName,
+  logoSlot, LOGO,
 } from "../src/lib/cardLayout.js";
 
 const row = (i, date = "2026-11-01", over = {}) => ({
@@ -360,5 +361,96 @@ describe("rowIds", () => {
         for (const c of cards) expect(c.from <= c.to).toBe(true);
       }
     }
+  });
+});
+
+describe("sponsor logo", () => {
+  const on = () => true;
+  const logoOps = (card) => card.ops.filter((o) => o.op === "logo");
+  const boxes = (card) => card.ops.filter((o) => o.op === "box");
+
+  it("is off unless asked for, so existing layouts are unchanged", () => {
+    const [card] = lay();
+    expect(logoOps(card)).toEqual([]);
+    expect(card.logo).toBe(false);
+  });
+
+  for (const kind of ["fixtures", "results"]) {
+    for (const shape of ["4x5", "4x3"]) {
+      it(`draws a plate and the logo at the slot on ${kind} ${shape}`, () => {
+        const [card] = lay({ kind, shape, logoFor: on });
+        const slot = logoSlot(SHAPES[shape]);
+        expect(card.logo).toBe(true);
+        expect(logoOps(card)).toEqual([{ op: "logo", x: slot.x, y: slot.y, w: slot.w, h: slot.h }]);
+        const plate = boxes(card).find((b) => b.y === slot.plate.y);
+        expect(plate).toMatchObject({ x: slot.plate.x, w: slot.plate.w, h: slot.plate.h, stroke: null });
+        expect(plate.fill).toMatch(/^rgba\(255, 255, 255/);
+      });
+    }
+  }
+
+  it("keeps the logo's aspect, centred, inside the card", () => {
+    for (const shape of ["4x5", "4x3"]) {
+      const s = SHAPES[shape];
+      const slot = logoSlot(s);
+      expect(slot.w).toBe(200);
+      expect(slot.h).toBe(Math.round(200 * LOGO.h / LOGO.w));
+      expect(slot.x + slot.w / 2).toBe(s.w / 2);
+      expect(slot.plate.y + slot.plate.h).toBeLessThanOrEqual(s.h);
+    }
+  });
+
+  it("ends every row box at least 24px above the plate", () => {
+    for (const shape of ["4x5", "4x3"]) {
+      const cards = layoutCards({ kind: "fixtures", rows: rows(12, "2026-10-31"), mode: "auto",
+        shape, measure: approxMeasure, logoFor: on });
+      const slot = logoSlot(SHAPES[shape]);
+      for (const card of cards) {
+        for (const b of boxes(card)) {
+          if (b.y === slot.plate.y) continue; // the plate itself
+          expect(b.y + b.h).toBeLessThanOrEqual(slot.plate.y - 24 + 0.001);
+        }
+      }
+    }
+  });
+
+  // The point of the switch: a day too busy for one card with the logo fits without it.
+  it("a day that splits with the logo fits on one card without it", () => {
+    let n = 1;
+    const make = (logoFor) => layoutCards({ kind: "fixtures", rows: rows(n, "2026-10-31"),
+      mode: "auto", shape: "4x5", measure: approxMeasure, logoFor });
+    while (make(on).length === 1 && n < 40) n += 1;
+    expect(make(on).length).toBe(2);
+    expect(make(() => false).length).toBe(1);
+  });
+
+  it("gives every part of a split unit the unit's key, the same on both shapes", () => {
+    const busy = rows(30, "2026-10-31");
+    const keys = ["4x5", "4x3"].flatMap((shape) => layoutCards({ kind: "fixtures", rows: busy,
+      mode: "auto", shape, measure: approxMeasure, logoFor: on }).map((c) => c.logoKey));
+    expect(keys.length).toBeGreaterThan(2);
+    expect(new Set(keys)).toEqual(new Set(["fixtures:2026-10-31|2026-10-31"]));
+  });
+
+  it("in auto, keys the whole window when it fits and each day when it splits", () => {
+    const two = [row(1, "2026-10-31"), row(2, "2026-11-01")];
+    const whole = layoutCards({ kind: "results", rows: two, mode: "auto", shape: "4x5",
+      measure: approxMeasure });
+    expect(whole.map((c) => c.logoKey)).toEqual(["results:2026-10-31|2026-11-01"]);
+    const many = [...rows(9, "2026-10-31"), ...rows(9, "2026-11-01").map((r) => ({ ...r, id: `b${r.id}` }))];
+    const perDay = layoutCards({ kind: "fixtures", rows: many, mode: "auto", shape: "4x5",
+      measure: approxMeasure });
+    expect(new Set(perDay.map((c) => c.logoKey)))
+      .toEqual(new Set(["fixtures:2026-10-31|2026-10-31", "fixtures:2026-11-01|2026-11-01"]));
+  });
+
+  it("asks logoFor about the unit's key and obeys it per unit", () => {
+    const many = [...rows(9, "2026-10-31"), ...rows(9, "2026-11-01").map((r) => ({ ...r, id: `b${r.id}` }))];
+    const off = new Set(["fixtures:2026-10-31|2026-10-31"]);
+    const cards = layoutCards({ kind: "fixtures", rows: many, mode: "perDay", shape: "4x5",
+      measure: approxMeasure, logoFor: (k) => !off.has(k) });
+    for (const c of cards) expect(c.logo).toBe(!off.has(c.logoKey));
+    expect(cards.some((c) => c.logo)).toBe(true);
+    expect(cards.some((c) => !c.logo)).toBe(true);
   });
 });
